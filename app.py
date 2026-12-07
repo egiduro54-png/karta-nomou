@@ -6,22 +6,17 @@
 Εκκίνηση:  streamlit run app.py
 """
 import json
-import unicodedata
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
+from search import index_text, search
+
 DATA = Path(__file__).parent / 'data' / 'cards_public.parquet'
 MODEL_NAME = 'Claude Sonnet 5.5'
 
 st.set_page_config(page_title='Κάρτα Νόμου', page_icon='📜', layout='wide')
-
-
-def plain(s: str) -> str:
-    """Πεζά και χωρίς τόνους, ώστε το «νομος» να βρίσκει και το «Νόμος»."""
-    s = unicodedata.normalize('NFD', str(s).lower())
-    return ''.join(ch for ch in s if unicodedata.category(ch) != 'Mn')
 
 
 def esc(s) -> str:
@@ -40,7 +35,7 @@ def load() -> pd.DataFrame:
     df['card'] = df['card'].map(json.loads)
     df['Έτος'] = df['Ημερομηνία_κατάθεσης'].dt.year
     df['Κατάθεση'] = df['Ημερομηνία_κατάθεσης'].map(date_gr)
-    df['_search'] = (df['Τίτλος'] + ' ' + df['issue']).map(plain)
+    df['_search'] = (df['Τίτλος'] + ' ' + df['issue']).map(index_text)   # για την αναζήτηση
     return df.sort_values('Ημερομηνία_κατάθεσης', ascending=False).reset_index(drop=True)
 
 
@@ -131,8 +126,8 @@ with st.sidebar:
 mask = df['Έτος'].between(*years)
 if ministries:
     mask &= df['Υπουργείο'].isin(ministries)
-for word in plain(query).split():
-    mask &= df['_search'].str.contains(word, regex=False)
+if query.strip():
+    mask &= pd.Series(search(query, df['_search']), index=df.index)
 res = df[mask].reset_index(drop=True)
 
 st.markdown(f'**Βρέθηκαν {len(res)} νομοσχέδια**' if len(res) != 1 else '**Βρέθηκε 1 νομοσχέδιο**')
